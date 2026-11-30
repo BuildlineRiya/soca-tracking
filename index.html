@@ -135,6 +135,7 @@ async function loadLive(){
   staff.forEach(p => drawPos(p, byId[p.id]));
   renderStaffNow(byId);
   const pts = Object.values(markers).map(m=>m.getLatLng()).concat((locs||[]).map(l=>[l.lat,l.lng]));
+  map.invalidateSize();
   if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15));
 }
 function drawPos(p, pos){
@@ -205,6 +206,7 @@ function start(){
   $('day').addEventListener('change', loadDaily); $('mon').addEventListener('change', loadMonthly);
   map = L.map('map').setView([25.3,55.4],9);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+  setTimeout(()=>map.invalidateSize(),300); addEventListener('resize',()=>map.invalidateSize());
   loadLive(); loadAlerts();
   SB.channel('live')
     .on('postgres_changes',{event:'*',schema:'public',table:'live_positions'}, p => {
