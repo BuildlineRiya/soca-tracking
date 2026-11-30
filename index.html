@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soca Tracking</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Inter+Tight:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm operations desk. IDEA: a dispatcher's board. PICTURE: live map of the fleet.
+   COLOUR: deep green field, white, coral for trouble. TYPE: Inter Tight + Inter. LAYOUT: top bar, tabs, map/table. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f7,#0c1714);--card:light-dark(#fff,#13221e);--ink:light-dark(#0f1f1b,#e8f2ee);
+--mut:light-dark(#5b6b66,#9fb3ad);--line:light-dark(#dde5e2,#23362f);--brand:#00463c;--lime:#e6f5c8;--red:#e5484d;--blue:#2f6fde;--green:#18a058}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--brand);color:#fff;padding:14px max(4vw,16px);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font:700 22px/1.1 "Inter Tight",Inter,sans-serif;margin:0;flex:1}
+header small{opacity:.8}
+nav{display:flex;gap:6px;padding:10px max(4vw,16px);background:var(--brand);overflow-x:auto}
+nav button{flex:none;border:0;border-radius:999px;padding:10px 16px;font:600 14px Inter;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;min-height:44px}
+nav button.on{background:var(--lime);color:var(--brand)}
+main{padding:18px max(4vw,16px);max-width:1240px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+h2{font:700 20px/1.2 "Inter Tight",Inter;margin:0 0 10px}
+#map{height:min(60vh,520px);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:13px}
+td.n,th.n{text-align:right;white-space:nowrap}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:12px}
+.GREEN{background:var(--green)}.BLUE{background:var(--blue)}.RED{background:var(--red)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input,select{font:16px Inter;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px}
+.btn{border:0;border-radius:10px;padding:11px 18px;background:var(--brand);color:#fff;font:600 15px Inter;cursor:pointer;min-height:44px}
+.alert{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+.alert time{color:var(--mut);white-space:nowrap;font-size:13px;width:64px;flex:none}
+.muted{color:var(--mut)}.hide{display:none!important}
+.login{max-width:420px;margin:12vh auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpis div{background:var(--bg);border-radius:10px;padding:10px 12px}.kpis b{display:block;font:700 24px "Inter Tight"}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.5em;color:var(--mut)}}
+</style>
+</head>
+<body>
+<header><h1>Soca Tracking</h1><small id="who"></small><button id="out" class="btn hide" style="background:rgba(255,255,255,.15)">Log out</button></header>
+
+<section id="login" class="login card hide">
+  <h2>Manager login</h2>
+  <p class="muted">Enter your company email. You will get a login link — no password needed.</p>
+  <form id="lf" class="row"><input id="em" type="email" required placeholder="name@buildlineuae.com" style="flex:1"><button class="btn">Send link</button></form>
+  <p id="lmsg" class="muted"></p>
+</section>
+
+<div id="app" class="hide">
+<nav id="tabs">
+  <button data-t="live" class="on">Live map</button><button data-t="alerts">Alerts today</button>
+  <button data-t="daily">Daily report</button><button data-t="monthly">Monthly KPI</button>
+</nav>
+<main>
+  <section id="t-live">
+    <div class="card"><div id="map"></div></div>
+    <div class="card"><h2>Staff now</h2><table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Vehicle</th><th>Last seen</th></tr></thead><tbody id="staffNow"></tbody></table></div>
+  </section>
+  <section id="t-alerts" class="hide"><div class="card"><h2>Alerts today</h2><div id="alerts" class="muted">Loading…</div></div></section>
+  <section id="t-daily" class="hide">
+    <div class="card">
+      <div class="row"><h2 style="margin:0;flex:1">Salesmen — daily scorecard</h2><input type="date" id="day"></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Score</th><th>Left room</th><th class="n">Late</th><th>Back</th><th class="n">Shops</th><th class="n">Shop min</th><th class="n">Idle min</th><th class="n">Driving</th><th class="n">Commute AED</th></tr></thead><tbody id="dailyT"></tbody></table></div>
+      <p class="muted" style="font-size:13px">Green ≥ 80 · Blue 60–79 · Red &lt; 60. Prayer time is not counted as idle.</p>
+    </div>
+  </section>
+  <section id="t-monthly" class="hide">
+    <div class="card">
+      <div class="row"><h2 style="margin:0;flex:1">Monthly KPI</h2><input type="month" id="mon"></div>
+      <div class="kpis" id="mkpis"></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Role</th><th class="n">Score</th><th class="n">Days</th><th class="n">On time %</th><th class="n">Time entry %</th><th class="n">Idle h</th><th class="n">Prayer h</th><th class="n">Personal trips</th></tr></thead><tbody id="kpiT"></tbody></table></div>
+    </div>
+    <div class="card"><h2>Company fuel loss — commute &amp; personal use</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th class="n">Commute km</th><th class="n">Commute AED</th><th class="n">Personal km</th><th class="n">Personal AED</th></tr></thead><tbody id="fuelT"></tbody></table></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const SB = supabase.createClient('https://aqeczuajualxripxzwcd.supabase.co','sb_publishable_YyEmFYaNcjj-ZyQJwORrPg_o2km6_jg');
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t12 = v => { if(!v) return '—'; const [h,m]=String(v).split(':'); const H=+h; return `${(H%12)||12}:${m} ${H<12?'AM':'PM'}`; };
+const hm = m => m==null ? '—' : `${Math.floor(m/60)}h ${m%60}m`;
+const today = () => new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dubai'});
+let map, markers = {}, staff = [];
+
+// ---------- auth ----------
+async function boot(){
+  const { data:{ session } } = await SB.auth.getSession();
+  if(!session){ $('login').classList.remove('hide'); return; }
+  const { data: ok } = await SB.rpc('is_manager');
+  $('who').textContent = session.user.email; $('out').classList.remove('hide');
+  if(!ok){ $('login').classList.remove('hide'); $('lf').classList.add('hide'); $('lmsg').textContent='This email has no dashboard access.'; return; }
+  $('app').classList.remove('hide'); start();
+}
+$('lf').addEventListener('submit', async e => {
+  e.preventDefault(); $('lmsg').textContent='Sending…';
+  const { error } = await SB.auth.signInWithOtp({ email: $('em').value.trim(), options:{ emailRedirectTo: location.origin+location.pathname, shouldCreateUser:true }});
+  $('lmsg').textContent = error ? ('Error: '+error.message) : 'Check your email and tap the login link.';
+});
+$('out').addEventListener('click', async () => { await SB.auth.signOut(); location.reload(); });
+SB.auth.onAuthStateChange((ev) => { if(ev==='SIGNED_IN' && $('app').classList.contains('hide')) location.reload(); });
+
+// ---------- tabs ----------
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x===b));
+  ['live','alerts','daily','monthly'].forEach(t => $('t-'+t).classList.toggle('hide', t!==b.dataset.t));
+  if(b.dataset.t==='live') setTimeout(()=>map.invalidateSize(),50);
+  if(b.dataset.t==='daily') loadDaily();
+  if(b.dataset.t==='monthly') loadMonthly();
+});
+
+// ---------- live map ----------
+async function loadLive(){
+  const [{data:s},{data:pos},{data:locs}] = await Promise.all([
+    SB.from('staff').select('id,name,role,vehicle_no').eq('active',true).order('role'),
+    SB.from('live_positions').select('*'),
+    SB.from('locations').select('name,type,lat,lng').eq('active',true)]);
+  staff = s||[];
+  (locs||[]).forEach(l => L.circleMarker([l.lat,l.lng],{radius:6,color:'#00463c',fillOpacity:.6}).addTo(map).bindTooltip(l.name));
+  const byId = Object.fromEntries((pos||[]).map(p=>[p.staff_id,p]));
+  staff.forEach(p => drawPos(p, byId[p.id]));
+  renderStaffNow(byId);
+  const pts = Object.values(markers).map(m=>m.getLatLng()).concat((locs||[]).map(l=>[l.lat,l.lng]));
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15));
+}
+function drawPos(p, pos){
+  if(!pos) return;
+  const label = `${p.name} (${p.vehicle_no||'-'})`;
+  if(markers[p.id]) markers[p.id].setLatLng([pos.lat,pos.lng]);
+  else markers[p.id] = L.marker([pos.lat,pos.lng]).addTo(map).bindTooltip(label,{permanent:true,direction:'top'});
+}
+function renderStaffNow(byId){
+  $('staffNow').innerHTML = staff.map(p => {
+    const pos = byId[p.id]; const seen = pos ? new Date(pos.updated_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'}) : 'no signal yet';
+    return `<tr><td>${esc(p.name)}</td><td>${esc(p.role)}</td><td>${esc(p.vehicle_no)}</td><td>${esc(seen)}</td></tr>`;
+  }).join('');
+}
+
+// ---------- alerts ----------
+async function loadAlerts(){
+  const from = new Date(today()+'T00:00:00+04:00').toISOString();
+  const { data } = await SB.from('alerts').select('created_at,message,kind').gte('created_at',from).order('created_at',{ascending:false}).limit(300);
+  renderAlerts(data||[]);
+}
+let alertRows=[];
+function renderAlerts(rows){
+  alertRows = rows;
+  $('alerts').innerHTML = rows.length ? rows.map(a => `<div class="alert"><time>${esc(new Date(a.created_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'}))}</time><span style="color:var(--ink)">${esc(a.message)}</span></div>`).join('') : 'No alerts yet today.';
+}
+
+// ---------- daily ----------
+async function loadDaily(){
+  const d = $('day').value || today();
+  $('dailyT').innerHTML = '<tr><td colspan="10" class="muted">Loading…</td></tr>';
+  const { data, error } = await SB.rpc('staff_daily_scorecard',{ p_day:d });
+  if(error){ $('dailyT').innerHTML = `<tr><td colspan="10">${esc(error.message)}</td></tr>`; return; }
+  $('dailyT').innerHTML = (data||[]).map(r => `<tr><td><b>${esc(r.name)}</b><br><span class="muted">${esc(r.territory)}</span></td>
+    <td><span class="pill ${esc(r.colour)}">${esc(r.score)} ${esc(r.colour)}</span></td>
+    <td>${esc(t12(r.left_room))}</td><td class="n">${r.late_minutes?esc(r.late_minutes)+' min':'—'}</td><td>${esc(t12(r.room_in))}</td>
+    <td class="n">${esc(r.shops_visited)}</td><td class="n">${esc(r.shop_minutes)}</td><td class="n">${esc(r.idle_minutes)}</td>
+    <td class="n">${esc(hm(r.driving_minutes))}</td><td class="n">${r.commute_aed!=null?'AED '+esc(r.commute_aed):'—'}</td></tr>`).join('')
+    || '<tr><td colspan="10" class="muted">No data for this day.</td></tr>';
+}
+
+// ---------- monthly ----------
+async function loadMonthly(){
+  const m = ($('mon').value || today().slice(0,7)) + '-01';
+  const end = new Date(m); end.setMonth(end.getMonth()+1); end.setDate(0);
+  const to = end.toISOString().slice(0,10);
+  const [{data:k},{data:pu},{data:cm}] = await Promise.all([
+    SB.rpc('kpi_monthly',{p_month:m}), SB.rpc('personal_use_monthly',{p_month:m}), SB.rpc('commute_daily',{p_from:m,p_to:to})]);
+  const rows = k||[];
+  $('kpiT').innerHTML = rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.role)}</td><td class="n"><span class="pill ${r.score>=80?'GREEN':r.score>=60?'BLUE':'RED'}">${esc(r.score)}</span></td>
+    <td class="n">${esc(r.days_worked)}</td><td class="n">${esc(r.on_time_pct)}</td><td class="n">${esc(r.time_entry_pct)}</td>
+    <td class="n">${esc(r.idle_hours)}</td><td class="n">${esc(r.prayer_hours)}</td><td class="n">${esc(r.personal_trips)}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="muted">No data for this month yet.</td></tr>';
+  const fuel = {};
+  (cm||[]).forEach(c => { const f = fuel[c.name] ||= {ck:0,ca:0,pk:0,pa:0}; f.ck += +c.total_km||0; f.ca += +c.aed||0; });
+  (pu||[]).forEach(p => { const f = fuel[p.name] ||= {ck:0,ca:0,pk:0,pa:0}; f.pk += +p.km||0; f.pa += +p.aed||0; });
+  const names = Object.keys(fuel);
+  $('fuelT').innerHTML = names.map(n => { const f=fuel[n]; return `<tr><td><b>${esc(n)}</b></td><td class="n">${f.ck.toFixed(1)}</td><td class="n">AED ${f.ca.toFixed(2)}</td><td class="n">${f.pk.toFixed(1)}</td><td class="n">AED ${f.pa.toFixed(2)}</td></tr>`; }).join('')
+    || '<tr><td colspan="5" class="muted">No fuel loss recorded this month.</td></tr>';
+  const tot = names.reduce((s,n)=>s+fuel[n].ca+fuel[n].pa,0);
+  const avg = rows.length ? Math.round(rows.reduce((s,r)=>s+(r.score||0),0)/rows.length) : '—';
+  $('mkpis').innerHTML = `<div><span class="muted">Team average score</span><b>${esc(avg)}</b></div><div><span class="muted">Fuel loss this month</span><b>AED ${tot.toFixed(0)}</b></div><div><span class="muted">Staff tracked</span><b>${rows.length}</b></div>`;
+}
+
+// ---------- start + realtime ----------
+function start(){
+  $('day').value = today(); $('mon').value = today().slice(0,7);
+  $('day').addEventListener('change', loadDaily); $('mon').addEventListener('change', loadMonthly);
+  map = L.map('map').setView([25.3,55.4],9);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+  loadLive(); loadAlerts();
+  SB.channel('live')
+    .on('postgres_changes',{event:'*',schema:'public',table:'live_positions'}, p => {
+      const s = staff.find(x=>x.id===p.new.staff_id); if(s){ drawPos(s,p.new); }
+    })
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'alerts'}, p => renderAlerts([p.new, ...alertRows]))
+    .subscribe();
+}
+boot();
+}
+</script>
+</body>
+</html>
