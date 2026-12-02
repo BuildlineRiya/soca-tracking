@@ -1,0 +1,59 @@
+name: Build staff app APK
+
+on:
+  push:
+    paths:
+      - 'staff_app/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: staff_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.27.1
+
+      - name: Create Android project
+        run: flutter create --org com.socatools --project-name soca_staff --platforms android .
+
+      - name: Patch Android settings
+        run: python3 tool/patch_android.py
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk ../SocaTracking.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SocaTracking-apk
+          path: SocaTracking.apk
+
+      - name: Publish as latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: staff-app-latest
+          name: Soca Tracking staff app (latest)
+          body: Install SocaTracking.apk on the staff Android phones.
+          files: SocaTracking.apk
+          make_latest: true
