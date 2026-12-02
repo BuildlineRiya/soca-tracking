@@ -56,7 +56,7 @@ input,select{font:16px Inter;padding:10px 12px;border:1px solid var(--line);bord
 <div id="app" class="hide">
 <nav id="tabs">
   <button data-t="live" class="on">Live map</button><button data-t="alerts">Alerts today</button>
-  <button data-t="daily">Daily report</button><button data-t="monthly">Monthly KPI</button>
+  <button data-t="daily">Daily report</button><button data-t="monthly">Monthly KPI</button><button data-t="phones">Phones</button>
 </nav>
 <main>
   <section id="t-live">
@@ -79,6 +79,12 @@ input,select{font:16px Inter;padding:10px 12px;border:1px solid var(--line);bord
     </div>
     <div class="card"><h2>Company fuel loss — commute &amp; personal use</h2>
       <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th class="n">Commute km</th><th class="n">Commute AED</th><th class="n">Personal km</th><th class="n">Personal AED</th></tr></thead><tbody id="fuelT"></tbody></table></div>
+    </div>
+  </section>
+  <section id="t-phones" class="hide">
+    <div class="card"><h2>Staff phones</h2>
+      <p class="muted">When a staff member installs the app and registers, his phone appears here. Pick the right name and press Approve.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Registered as</th><th>Phone</th><th>When</th><th>Staff</th><th></th></tr></thead><tbody id="devT"></tbody></table></div>
     </div>
   </section>
 </main>
@@ -117,10 +123,11 @@ SB.auth.onAuthStateChange((ev) => { if(ev==='SIGNED_IN' && $('app').classList.co
 $('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if(!b) return;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x===b));
-  ['live','alerts','daily','monthly'].forEach(t => $('t-'+t).classList.toggle('hide', t!==b.dataset.t));
+  ['live','alerts','daily','monthly','phones'].forEach(t => $('t-'+t).classList.toggle('hide', t!==b.dataset.t));
   if(b.dataset.t==='live') setTimeout(()=>map.invalidateSize(),50);
   if(b.dataset.t==='daily') loadDaily();
   if(b.dataset.t==='monthly') loadMonthly();
+  if(b.dataset.t==='phones') loadPhones();
 });
 
 // ---------- live map ----------
@@ -200,6 +207,26 @@ async function loadMonthly(){
   $('mkpis').innerHTML = `<div><span class="muted">Team average score</span><b>${esc(avg)}</b></div><div><span class="muted">Fuel loss this month</span><b>AED ${tot.toFixed(0)}</b></div><div><span class="muted">Staff tracked</span><b>${rows.length}</b></div>`;
 }
 
+// ---------- phones ----------
+async function loadPhones(){
+  const { data, error } = await SB.from('devices').select('id,name_entered,phone_entered,created_at,staff_id,approved').order('created_at',{ascending:false});
+  if(error){ $('devT').innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; return; }
+  const opts = id => staff.map(s => `<option value="${esc(s.id)}" ${s.id===id?'selected':''}>${esc(s.name)} (${esc(s.role)})</option>`).join('');
+  $('devT').innerHTML = (data||[]).map(d => `<tr><td><b>${esc(d.name_entered)}</b></td><td>${esc(d.phone_entered)}</td>
+    <td>${esc(new Date(d.created_at).toLocaleString('en-GB',{timeZone:'Asia/Dubai'}))}</td>
+    <td><select data-dev="${esc(d.id)}"><option value="">— choose —</option>${opts(d.staff_id)}</select></td>
+    <td>${d.approved?'<span class="pill GREEN">Approved</span> ':''}<button class="btn" data-approve="${esc(d.id)}">${d.approved?'Change':'Approve'}</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">No phones registered yet.</td></tr>';
+}
+$('devT').addEventListener('click', async e => {
+  const id = e.target.dataset.approve; if(!id) return;
+  const sel = document.querySelector(`select[data-dev="${id}"]`);
+  if(!sel.value){ sel.focus(); return; }
+  e.target.textContent='Saving…';
+  const { error } = await SB.rpc('approve_device',{ p_device:id, p_staff: sel.value });
+  if(error) e.target.textContent = 'Error'; else loadPhones();
+});
+
 // ---------- start + realtime ----------
 function start(){
   $('day').value = today(); $('mon').value = today().slice(0,7);
@@ -212,6 +239,7 @@ function start(){
     .on('postgres_changes',{event:'*',schema:'public',table:'live_positions'}, p => {
       const s = staff.find(x=>x.id===p.new.staff_id); if(s){ drawPos(s,p.new); }
     })
+    .on('postgres_changes',{event:'*',schema:'public',table:'devices'}, () => { if(!$('t-phones').classList.contains('hide')) loadPhones(); })
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'alerts'}, p => renderAlerts([p.new, ...alertRows]))
     .subscribe();
 }
